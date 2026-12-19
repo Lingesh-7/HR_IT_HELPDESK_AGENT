@@ -1,0 +1,110 @@
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: helpdesk_mysql
+    restart: unless-stopped
+
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-company_db}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+
+    ports:
+      - "3306:3306"
+
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+
+    healthcheck:
+      test:
+        - CMD
+        - mysqladmin
+        - ping
+        - -h
+        - localhost
+        - -p${DB_PASSWORD}
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+    networks:
+      - helpdesk_network
+
+  mcp:
+    build:
+      context: ..
+      dockerfile: Assignment/Dockerfile
+
+    container_name: helpdesk_mcp
+    restart: unless-stopped
+
+    command:
+      - uv
+      - run
+      - python
+      - Assignment/employee_server.py
+
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-company_db}
+      DB_USER: ${DB_USER:-root}
+      DB_PASSWORD: ${DB_PASSWORD}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+
+    ports:
+      - "8000:8000"
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+    networks:
+      - helpdesk_network
+
+  app:
+    build:
+      context: ..
+      dockerfile: Assignment/Dockerfile
+
+    container_name: helpdesk_app
+    restart: unless-stopped
+
+    command:
+      - uv
+      - run
+      - python
+      - Assignment/app.py
+
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-company_db}
+      DB_USER: ${DB_USER:-root}
+      DB_PASSWORD: ${DB_PASSWORD}
+      MCP_URL: http://mcp:8000/mcp
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      HF_HOME: /cache/huggingface
+
+    ports:
+      - "7860:7860"
+
+    volumes:
+      - huggingface_cache:/cache/huggingface
+
+    depends_on:
+      mcp:
+        condition: service_started
+
+    networks:
+      - helpdesk_network
+
+volumes:
+  mysql_data:
+  huggingface_cache:
+
+networks:
+  helpdesk_network:
+    driver: bridge
